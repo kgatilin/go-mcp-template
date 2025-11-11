@@ -1,0 +1,69 @@
+{
+  "test_data": {
+    "calculations": [
+      {
+        "operation": "add",
+        "a": 5,
+        "b": 3,
+        "expected": 8
+      },
+      {
+        "operation": "subtract",
+        "a": 10,
+        "b": 3,
+        "expected": 7
+      },
+      {
+        "operation": "multiply",
+        "a": 4,
+        "b": 5,
+        "expected": 20
+      },
+      {
+        "operation": "divide",
+        "a": 10,
+        "b": 2,
+        "expected": 5
+      }
+    ],
+    "search_queries": [
+      {
+        "query": "test query",
+        "limit": 5
+      },
+      {
+        "query": "another search",
+        "limit": 10
+      }
+    ],
+    "analysis_data": [
+      {
+        "data": "This is great and excellent",
+        "type": "sentiment",
+        "expected_sentiment": "positive"
+      },
+      {
+        "data": "This is bad and terrible",
+        "type": "sentiment",
+        "expected_sentiment": "negative"
+      }
+    ],
+    "greetings": [
+      {
+        "name": "Alice",
+        "style": "formal",
+        "expected_contains": "Good day"
+      },
+      {
+        "name": "Bob",
+        "style": "casual",
+        "expected_contains": "Hey"
+      },
+      {
+        "name": "Charlie",
+        "style": "friendly",
+        "expected_contains": "Hello"
+      }
+    ]
+  }
+}

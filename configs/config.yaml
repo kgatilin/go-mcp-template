@@ -1,0 +1,34 @@
+# MCP Server Configuration
+
+server:
+  name: "mcp-server-template"
+  version: "1.0.0"
+  port: 8080
+
+features:
+  enable_tools: true
+  enable_resources: true
+  enable_prompts: true
+
+# Environment: dev, staging, production
+environment: "dev"
+
+# Tool-specific configuration
+tools:
+  search_enabled: true
+  analyze_enabled: true
+  calculate_enabled: true
+
+# Add your custom configuration here
+# database:
+#   host: "localhost"
+#   port: 5432
+#   name: "mydb"
+#   user: "user"
+#   # Never commit secrets! Use environment variables instead
+#   # password: ${DB_PASSWORD}
+
+# api:
+#   base_url: "https://api.example.com"
+#   timeout: 30
+#   # api_key: ${API_KEY}
