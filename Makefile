@@ -1,43 +1,74 @@
-.PHONY: help build test test-unit test-integration run clean fmt lint docker-build docker-run
+.PHONY: help build test test-unit test-integration test-cli-integration test-cli-manual serve run clean fmt lint docker-build docker-run
 
 # Default target
 help:
 	@echo "Available targets:"
-	@echo "  make build             - Build the server binary"
-	@echo "  make test              - Run all tests"
-	@echo "  make test-unit         - Run unit tests only"
-	@echo "  make test-integration  - Run integration tests only"
-	@echo "  make run               - Run the server"
-	@echo "  make clean             - Clean build artifacts"
-	@echo "  make fmt               - Format code"
-	@echo "  make lint              - Run linters"
-	@echo "  make docker-build      - Build Docker image"
-	@echo "  make docker-run        - Run Docker container"
+	@echo "  make build                 - Build the server binary (single binary with MCP and CLI)"
+	@echo "  make test                  - Run all tests (unit, integration, and CLI)"
+	@echo "  make test-unit             - Run unit tests only"
+	@echo "  make test-integration      - Run MCP integration tests only"
+	@echo "  make test-cli-integration  - Run CLI integration tests"
+	@echo "  make test-cli-manual       - Run manual CLI smoke tests"
+	@echo "  make serve                 - Start MCP server"
+	@echo "  make run                   - Alias for serve"
+	@echo "  make clean                 - Clean build artifacts"
+	@echo "  make fmt                   - Format code"
+	@echo "  make lint                  - Run linters"
+	@echo "  make docker-build          - Build Docker image"
+	@echo "  make docker-run            - Run Docker container"
 
-# Build the server
+# Build single binary with both MCP server and CLI
 build:
-	@echo "Building server..."
+	@echo "Building server with MCP and CLI support..."
 	go build -o bin/server ./cmd/server
 
-# Run all tests
-test:
-	@echo "Running all tests..."
-	go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
+# Run all tests (unit, MCP integration, and CLI integration)
+test: test-unit test-integration test-cli-integration
+	@echo "All tests completed successfully"
 
-# Run unit tests only
+# Run unit tests only (domain logic)
 test-unit:
 	@echo "Running unit tests..."
 	go test -v -race ./internal/...
 
-# Run integration tests only
+# Run MCP integration tests only
 test-integration:
-	@echo "Running integration tests..."
+	@echo "Running MCP integration tests..."
 	go test -v -race ./tests/integration/...
 
-# Run the server
-run: build
-	@echo "Starting server..."
-	./bin/server
+# Run CLI integration tests (builds binary via TestMain)
+test-cli-integration:
+	@echo "Running CLI integration tests..."
+	@if [ -d "tests/cli" ]; then \
+		go test -v ./tests/cli/...; \
+	else \
+		echo "No CLI integration tests found (tests/cli/ does not exist)"; \
+	fi
+
+# Manual CLI smoke tests
+test-cli-manual: build
+	@echo "Running manual CLI smoke tests..."
+	@if [ -f "bin/server" ]; then \
+		echo "\nTesting help command..."; \
+		./bin/server --help || true; \
+		echo "\nTesting version..."; \
+		./bin/server --version || true; \
+		echo "\nNote: Add your tool-specific tests here as you implement them"; \
+		echo "Example:"; \
+		echo "  ./bin/server search --query 'test' --limit 5"; \
+		echo "  ./bin/server calculate --operation add --a 10 --b 20"; \
+	else \
+		echo "Binary not found. Run 'make build' first."; \
+		exit 1; \
+	fi
+
+# Start MCP server (stdio transport)
+serve: build
+	@echo "Starting MCP server..."
+	./bin/server serve
+
+# Run the server (alias for serve)
+run: serve
 
 # Clean build artifacts
 clean:

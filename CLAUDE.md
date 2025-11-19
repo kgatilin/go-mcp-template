@@ -360,6 +360,347 @@ Follow the same pattern in `internal/resources/`.
 
 Follow the same pattern in `internal/prompts/`.
 
+## Adding Tools with Dual Interface (MCP + CLI)
+
+**Every tool must support both MCP protocol and CLI.** This provides maximum flexibility: users can interact with your server via MCP clients or execute tools directly from the command line.
+
+### Tool File Structure (4 Sections)
+
+Each tool file (e.g., `internal/tools/mytool.go`) contains **4 sections**:
+
+#### 1. Domain Types (Pure Data Structures)
+
+Define your input and output structures with proper JSON schema tags:
+
+```go
+package tools
+
+type MyToolInput struct {
+    Field string `json:"field" jsonschema:"Description of the field"`
+    Limit int    `json:"limit,omitempty" jsonschema:"Maximum items to return (default: 10)"`
+}
+
+type MyToolOutput struct {
+    Result string `json:"result" jsonschema:"Description of the result"`
+    Count  int    `json:"count" jsonschema:"Number of items processed"`
+}
+```
+
+#### 2. Domain Logic (Pure Business Logic)
+
+Implement the core business logic as a **pure function** with NO dependencies on MCP or CLI frameworks:
+
+```go
+import (
+    "context"
+    "fmt"
+)
+
+// MyTool implements the core business logic
+// This function has NO dependencies on MCP or CLI frameworks
+func MyTool(ctx context.Context, input MyToolInput) (MyToolOutput, error) {
+    // Validate inputs
+    if input.Field == "" {
+        return MyToolOutput{}, fmt.Errorf("field is required")
+    }
+
+    // Set defaults
+    if input.Limit == 0 {
+        input.Limit = 10
+    }
+
+    // Validate constraints
+    if input.Limit < 1 || input.Limit > 100 {
+        return MyToolOutput{}, fmt.Errorf("limit must be between 1 and 100")
+    }
+
+    // Check context cancellation before expensive operations
+    select {
+    case <-ctx.Done():
+        return MyToolOutput{}, ctx.Err()
+    default:
+    }
+
+    // Business logic (domain-specific implementation)
+    result := processField(input.Field, input.Limit)
+
+    return MyToolOutput{
+        Result: result,
+        Count:  input.Limit,
+    }, nil
+}
+
+// Helper functions (unexported domain logic)
+func processField(field string, limit int) string {
+    // Your actual implementation here
+    return fmt.Sprintf("processed: %s (limit: %d)", field, limit)
+}
+```
+
+#### 3. MCP Adapter (Thin Wrapper)
+
+Register the tool with the MCP server using a thin adapter:
+
+```go
+import "github.com/modelcontextprotocol/go-sdk/mcp"
+
+// RegisterMyToolMCP registers the tool with MCP server
+func RegisterMyToolMCP(server *mcp.Server) {
+    mcp.AddTool(server, &mcp.Tool{
+        Name:        "mytool",
+        Description: "What this tool does",
+    }, myToolMCPHandler)
+}
+
+// myToolMCPHandler adapts the MCP protocol to our domain function
+// This is a THIN wrapper - no business logic here
+func myToolMCPHandler(ctx context.Context, req *mcp.CallToolRequest, input MyToolInput) (
+    *mcp.CallToolResult, MyToolOutput, error,
+) {
+    // Just call domain logic - no business logic in the adapter
+    output, err := MyTool(ctx, input)
+    return nil, output, err
+}
+```
+
+#### 4. CLI Adapter (Thin Wrapper)
+
+Register the tool as a CLI command using a thin adapter:
+
+```go
+import (
+    "github.com/spf13/cobra"
+    "mcp-server-template/internal/cli"
+)
+
+// RegisterMyToolCLI registers the tool as a CLI command
+func RegisterMyToolCLI(rootCmd *cobra.Command) {
+    cmd := &cobra.Command{
+        Use:   "mytool",
+        Short: "What this tool does",
+        Long:  "Detailed description of what this tool does and how to use it.",
+        RunE:  myToolCLIHandler,
+    }
+
+    // Define flags (CLI-specific)
+    cmd.Flags().StringP("field", "f", "", "Description of the field (required)")
+    cmd.Flags().IntP("limit", "l", 10, "Maximum items to return (default: 10)")
+    cmd.MarkFlagRequired("field")
+
+    rootCmd.AddCommand(cmd)
+}
+
+// myToolCLIHandler adapts CLI input to our domain function
+// This is a THIN wrapper - no business logic here
+func myToolCLIHandler(cmd *cobra.Command, args []string) error {
+    // Parse flags (CLI-specific)
+    field, _ := cmd.Flags().GetString("field")
+    limit, _ := cmd.Flags().GetInt("limit")
+
+    // Build domain input
+    input := MyToolInput{
+        Field: field,
+        Limit: limit,
+    }
+
+    // Call domain logic - no business logic in the adapter
+    output, err := MyTool(cmd.Context(), input)
+    if err != nil {
+        return err
+    }
+
+    // Format and print output (CLI-specific)
+    return cli.PrintOutput(cmd, output)
+}
+```
+
+#### Optional: Custom Text Formatting
+
+For better CLI user experience, implement the `FormatText()` method on your output struct:
+
+```go
+import (
+    "fmt"
+    "strings"
+)
+
+// FormatText implements cli.TextFormatter interface for custom human-readable output
+func (o MyToolOutput) FormatText() string {
+    var sb strings.Builder
+
+    sb.WriteString(fmt.Sprintf("Result: %s\n", o.Result))
+    sb.WriteString(fmt.Sprintf("Items processed: %d\n", o.Count))
+
+    return sb.String()
+}
+```
+
+**If you don't implement `FormatText()`**, the CLI will fall back to default formatting. JSON and YAML output formats work automatically without any custom implementation.
+
+### Registration in Both Systems
+
+Add your tool to both registration files:
+
+#### `internal/tools/register_mcp.go`
+
+```go
+package tools
+
+import (
+    "github.com/modelcontextprotocol/go-sdk/mcp"
+    "mcp-server-template/internal/config"
+)
+
+// RegisterMCP registers all tools with the MCP server
+func RegisterMCP(server *mcp.Server, cfg *config.Config) {
+    // ... existing tool registrations ...
+
+    if cfg.Tools.MyToolEnabled {
+        RegisterMyToolMCP(server)
+    }
+}
+```
+
+#### `internal/tools/register_cli.go`
+
+```go
+package tools
+
+import (
+    "github.com/spf13/cobra"
+    "mcp-server-template/internal/config"
+)
+
+// RegisterCLI registers all tool commands with the CLI
+func RegisterCLI(rootCmd *cobra.Command, cfg *config.Config) {
+    // ... existing tool registrations ...
+
+    if cfg.Tools.MyToolEnabled {
+        RegisterMyToolCLI(rootCmd)
+    }
+}
+```
+
+### Update Configuration
+
+Add the tool to your configuration file:
+
+```yaml
+# configs/config.yaml
+tools:
+  mytool_enabled: true
+```
+
+### Testing Domain Logic
+
+Test the domain logic directly without any framework dependencies:
+
+```go
+// internal/tools/mytool_test.go
+package tools
+
+import (
+    "context"
+    "testing"
+    "reflect"
+)
+
+func TestMyTool(t *testing.T) {
+    tests := []struct {
+        name    string
+        input   MyToolInput
+        want    MyToolOutput
+        wantErr bool
+    }{
+        {
+            name:  "valid input",
+            input: MyToolInput{Field: "test", Limit: 5},
+            want:  MyToolOutput{Result: "processed: test (limit: 5)", Count: 5},
+            wantErr: false,
+        },
+        {
+            name:  "default limit",
+            input: MyToolInput{Field: "test"},
+            want:  MyToolOutput{Result: "processed: test (limit: 10)", Count: 10},
+            wantErr: false,
+        },
+        {
+            name:    "empty field",
+            input:   MyToolInput{Field: ""},
+            wantErr: true,
+        },
+        {
+            name:    "limit too high",
+            input:   MyToolInput{Field: "test", Limit: 200},
+            wantErr: true,
+        },
+        {
+            name:    "limit too low",
+            input:   MyToolInput{Field: "test", Limit: 0},
+            want:    MyToolOutput{Result: "processed: test (limit: 10)", Count: 10},
+            wantErr: false,
+        },
+    }
+
+    for _, tt := range tests {
+        t.Run(tt.name, func(t *testing.T) {
+            got, err := MyTool(context.Background(), tt.input)
+
+            if (err != nil) != tt.wantErr {
+                t.Errorf("MyTool() error = %v, wantErr %v", err, tt.wantErr)
+                return
+            }
+
+            if !tt.wantErr && !reflect.DeepEqual(got, tt.want) {
+                t.Errorf("MyTool() = %v, want %v", got, tt.want)
+            }
+        })
+    }
+}
+
+func TestMyTool_Cancellation(t *testing.T) {
+    ctx, cancel := context.WithCancel(context.Background())
+    cancel() // Cancel immediately
+
+    input := MyToolInput{Field: "test"}
+    _, err := MyTool(ctx, input)
+
+    if err != context.Canceled {
+        t.Errorf("MyTool() with cancelled context should return context.Canceled, got %v", err)
+    }
+}
+```
+
+### Key Principles for Dual Interface Tools
+
+1. **Domain logic is PURE** - No MCP or CLI imports in the domain function
+2. **Adapters are THIN** - Just parse input, call domain function, format output
+3. **All in one file** - Keep all 4 sections together in a single tool file
+4. **Test domain logic** - Tests should not require MCP or CLI frameworks
+5. **Shared validation** - Validation happens once in domain logic
+6. **Shared error handling** - Errors from domain logic work for both interfaces
+7. **Configuration controls both** - Single flag enables/disables tool in both interfaces
+
+### Complete Workflow: Adding a New Dual-Interface Tool
+
+1. **Create** `internal/tools/mytool.go` with all 4 sections (types, domain logic, MCP adapter, CLI adapter)
+2. **Create** `internal/tools/mytool_test.go` in the same package
+3. **Update** `internal/tools/register_mcp.go` to register MCP adapter
+4. **Update** `internal/tools/register_cli.go` to register CLI adapter
+5. **Update** `configs/config.yaml` to add `mytool_enabled: true`
+6. **Run tests**: `make test`
+7. **Test CLI**: `./bin/server mytool --help`
+8. **Test MCP**: Start server with `make serve` and test via MCP client
+
+### Benefits of This Architecture
+
+- **DRY**: Business logic written once, used by both interfaces
+- **Testable**: Domain logic has zero dependencies on frameworks
+- **Maintainable**: All tool code lives in one file
+- **Flexible**: Adapters can handle interface-specific formatting/validation
+- **Type-safe**: Compile-time verification, no reflection or code generation
+- **Clear**: Explicit separation between domain logic and adapters
+
 ## Configuration Management
 
 **NEVER hardcode values.** Always use configuration:

@@ -61,13 +61,72 @@ A production-ready template for building [Model Context Protocol (MCP)](https://
 5. **Build and run:**
    ```bash
    make build
-   make run
+   make serve
    ```
 
    Or directly:
    ```bash
-   go run ./cmd/server
+   go run ./cmd/server serve
    ```
+
+## Usage
+
+This server provides two interfaces: **MCP server mode** for integration with MCP clients, and **CLI tool mode** for direct command-line execution.
+
+### As MCP Server
+
+Run as an MCP server using stdio transport for integration with MCP clients (like Claude Desktop):
+
+```bash
+# Using make
+make serve
+
+# Or directly
+./bin/server serve
+```
+
+The server will run in the foreground and communicate via stdin/stdout. Press Ctrl+C for graceful shutdown.
+
+### As CLI Tool
+
+Execute tools directly from the command line:
+
+```bash
+# Get help
+./bin/server --help
+./bin/server --version
+
+# Get help for a specific command
+./bin/server search --help
+
+# Execute tools (examples - replace with your actual tools)
+./bin/server search --query "golang testing" --limit 5
+./bin/server calculate --operation add --a 10 --b 20
+
+# Different output formats
+./bin/server search --query "golang" --output json
+./bin/server search --query "golang" --output yaml
+./bin/server search --query "golang" --output text  # default
+
+# Quiet mode (exit code only, no output)
+./bin/server search --query "golang" --quiet
+echo $?  # Check exit code
+```
+
+**Note:** The example commands above assume you have implemented tools like `search` and `calculate`. Adjust the commands based on your actual tool implementations.
+
+### Configuration
+
+Both MCP server mode and CLI tool mode use the same configuration file:
+
+```bash
+# Use default config (configs/config.yaml)
+./bin/server serve
+
+# Use custom config
+./bin/server --config /path/to/config.yaml serve
+./bin/server --config /path/to/config.yaml search --query "test"
+```
 
 ## Project Structure
 

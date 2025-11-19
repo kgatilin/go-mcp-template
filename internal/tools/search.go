@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spf13/cobra"
+	"mcp-server-template/internal/formatter"
 )
 
 // SearchInput defines the input schema for the search tool
@@ -20,21 +22,25 @@ type SearchOutput struct {
 	Count   int      `json:"count" jsonschema:"Number of results returned"`
 }
 
-// registerSearchTool registers the search tool with the server
-func registerSearchTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "search",
-		Description: "Search for information using a query string",
-	}, searchHandler)
+// FormatText implements cli.TextFormatter interface
+func (o SearchOutput) FormatText() string {
+	var sb strings.Builder
+
+	sb.WriteString(fmt.Sprintf("Found %d results:\n\n", o.Count))
+
+	for i, result := range o.Results {
+		sb.WriteString(fmt.Sprintf("  %d. %s\n", i+1, result))
+	}
+
+	return sb.String()
 }
 
-// searchHandler implements the search tool logic
-func searchHandler(ctx context.Context, req *mcp.CallToolRequest, input SearchInput) (
-	*mcp.CallToolResult, SearchOutput, error,
-) {
+// Search implements the core business logic
+// Pure function with no dependencies on MCP or CLI frameworks
+func Search(ctx context.Context, input SearchInput) (SearchOutput, error) {
 	// Validate inputs
 	if input.Query == "" {
-		return nil, SearchOutput{}, fmt.Errorf("query is required")
+		return SearchOutput{}, fmt.Errorf("query is required")
 	}
 
 	// Set default limit
@@ -44,23 +50,40 @@ func searchHandler(ctx context.Context, req *mcp.CallToolRequest, input SearchIn
 
 	// Validate limit
 	if input.Limit < 1 || input.Limit > 100 {
-		return nil, SearchOutput{}, fmt.Errorf("limit must be between 1 and 100: %d", input.Limit)
+		return SearchOutput{}, fmt.Errorf("limit must be between 1 and 100: %d", input.Limit)
 	}
 
 	// Check context cancellation
 	select {
 	case <-ctx.Done():
-		return nil, SearchOutput{}, ctx.Err()
+		return SearchOutput{}, ctx.Err()
 	default:
 	}
 
 	// Perform search (example implementation)
 	results := performSearch(input.Query, input.Limit)
 
-	return nil, SearchOutput{
+	return SearchOutput{
 		Results: results,
 		Count:   len(results),
 	}, nil
+}
+
+// registerSearchTool registers the search tool with the server
+func registerSearchTool(server *mcp.Server) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "search",
+		Description: "Search for information using a query string",
+	}, searchHandler)
+}
+
+// searchHandler adapts the MCP protocol to our domain function
+func searchHandler(ctx context.Context, req *mcp.CallToolRequest, input SearchInput) (
+	*mcp.CallToolResult, SearchOutput, error,
+) {
+	// Just call domain logic - no business logic here
+	output, err := Search(ctx, input)
+	return nil, output, err
 }
 
 // performSearch is a helper function that performs the actual search
@@ -83,4 +106,44 @@ func performSearch(query string, limit int) []string {
 	}
 
 	return allResults[:limit]
+}
+
+// RegisterSearchCLI registers the search command with CLI
+// This is a thin adapter that wraps the domain logic
+func RegisterSearchCLI(rootCmd *cobra.Command) {
+	cmd := &cobra.Command{
+		Use:   "search",
+		Short: "Search for information using a query string",
+		Long:  "Search for information using a query string. Returns a list of matching results.",
+		RunE:  searchCLIHandler,
+	}
+
+	// Define flags (CLI-specific)
+	cmd.Flags().StringP("query", "q", "", "Search query to execute (required)")
+	cmd.Flags().IntP("limit", "l", 10, "Maximum number of results to return (default: 10)")
+	cmd.MarkFlagRequired("query")
+
+	rootCmd.AddCommand(cmd)
+}
+
+// searchCLIHandler adapts CLI input to our domain function
+func searchCLIHandler(cmd *cobra.Command, args []string) error {
+	// Parse flags
+	query, _ := cmd.Flags().GetString("query")
+	limit, _ := cmd.Flags().GetInt("limit")
+
+	// Build domain input
+	input := SearchInput{
+		Query: query,
+		Limit: limit,
+	}
+
+	// Call domain logic - no business logic here
+	output, err := Search(cmd.Context(), input)
+	if err != nil {
+		return err
+	}
+
+	// Format and print output (CLI-specific)
+	return formatter.PrintOutput(cmd, output)
 }

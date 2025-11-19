@@ -5,8 +5,8 @@ import (
 	"mcp-server-template/internal/config"
 )
 
-// Register all tools with the server
-func Register(server *mcp.Server, cfg *config.Config) {
+// RegisterMCP registers all tools with the MCP server
+func RegisterMCP(server *mcp.Server, cfg *config.Config) {
 	// Always register core tools
 	if cfg.Tools.SearchEnabled {
 		registerSearchTool(server)

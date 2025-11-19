@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/spf13/cobra"
+	"mcp-server-template/internal/formatter"
 )
 
 // AnalyzeInput defines the input schema for the analyze tool
@@ -20,21 +22,28 @@ type AnalyzeOutput struct {
 	Metadata map[string]any `json:"metadata,omitempty" jsonschema:"Additional metadata about the analysis"`
 }
 
-// registerAnalyzeTool registers the analyze tool with the server
-func registerAnalyzeTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "analyze",
-		Description: "Analyze text data using various methods (sentiment, keywords, summary)",
-	}, analyzeHandler)
+// FormatText implements cli.TextFormatter interface
+func (o AnalyzeOutput) FormatText() string {
+	var sb strings.Builder
+
+	sb.WriteString(fmt.Sprintf("Analysis: %s\n", o.Analysis))
+
+	if len(o.Metadata) > 0 {
+		sb.WriteString("\nMetadata:\n")
+		for key, value := range o.Metadata {
+			sb.WriteString(fmt.Sprintf("  %s: %v\n", key, value))
+		}
+	}
+
+	return sb.String()
 }
 
-// analyzeHandler implements the analyze tool logic
-func analyzeHandler(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
-	*mcp.CallToolResult, AnalyzeOutput, error,
-) {
+// Analyze implements the core business logic
+// Pure function with no dependencies on MCP or CLI frameworks
+func Analyze(ctx context.Context, input AnalyzeInput) (AnalyzeOutput, error) {
 	// Validate inputs
 	if input.Data == "" {
-		return nil, AnalyzeOutput{}, fmt.Errorf("data is required")
+		return AnalyzeOutput{}, fmt.Errorf("data is required")
 	}
 
 	validTypes := map[string]bool{
@@ -44,13 +53,13 @@ func analyzeHandler(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	}
 
 	if !validTypes[input.Type] {
-		return nil, AnalyzeOutput{}, fmt.Errorf("invalid analysis type: %s (must be one of: sentiment, keywords, summary)", input.Type)
+		return AnalyzeOutput{}, fmt.Errorf("invalid analysis type: %s (must be one of: sentiment, keywords, summary)", input.Type)
 	}
 
 	// Check context cancellation
 	select {
 	case <-ctx.Done():
-		return nil, AnalyzeOutput{}, ctx.Err()
+		return AnalyzeOutput{}, ctx.Err()
 	default:
 	}
 
@@ -65,13 +74,30 @@ func analyzeHandler(ctx context.Context, req *mcp.CallToolRequest, input Analyze
 	case "summary":
 		result, metadata = summarizeText(input.Data)
 	default:
-		return nil, AnalyzeOutput{}, fmt.Errorf("unknown analysis type: %s", input.Type)
+		return AnalyzeOutput{}, fmt.Errorf("unknown analysis type: %s", input.Type)
 	}
 
-	return nil, AnalyzeOutput{
+	return AnalyzeOutput{
 		Analysis: result,
 		Metadata: metadata,
 	}, nil
+}
+
+// registerAnalyzeTool registers the analyze tool with the server
+func registerAnalyzeTool(server *mcp.Server) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "analyze",
+		Description: "Analyze text data using various methods (sentiment, keywords, summary)",
+	}, analyzeHandler)
+}
+
+// analyzeHandler adapts the MCP protocol to our domain function
+func analyzeHandler(ctx context.Context, req *mcp.CallToolRequest, input AnalyzeInput) (
+	*mcp.CallToolResult, AnalyzeOutput, error,
+) {
+	// Just call domain logic - no business logic here
+	output, err := Analyze(ctx, input)
+	return nil, output, err
 }
 
 // analyzeSentiment performs sentiment analysis on the data
@@ -162,4 +188,44 @@ func summarizeText(data string) (string, map[string]any) {
 	}
 
 	return summary, metadata
+}
+
+// RegisterAnalyzeCLI registers the analyze command with CLI
+// This is a thin adapter that wraps the domain logic
+func RegisterAnalyzeCLI(rootCmd *cobra.Command) {
+	cmd := &cobra.Command{
+		Use:   "analyze",
+		Short: "Analyze text data using various methods (sentiment, keywords, summary)",
+		Long:  "Analyze text data using various methods. Supports sentiment analysis, keyword extraction, and text summarization.",
+		RunE:  analyzeCLIHandler,
+	}
+
+	// Define flags (CLI-specific)
+	cmd.Flags().StringP("text", "t", "", "Text data to analyze (required)")
+	cmd.Flags().String("type", "sentiment", "Type of analysis to perform (sentiment, keywords, summary) (default: sentiment)")
+	cmd.MarkFlagRequired("text")
+
+	rootCmd.AddCommand(cmd)
+}
+
+// analyzeCLIHandler adapts CLI input to our domain function
+func analyzeCLIHandler(cmd *cobra.Command, args []string) error {
+	// Parse flags
+	text, _ := cmd.Flags().GetString("text")
+	analysisType, _ := cmd.Flags().GetString("type")
+
+	// Build domain input
+	input := AnalyzeInput{
+		Data: text,
+		Type: analysisType,
+	}
+
+	// Call domain logic - no business logic here
+	output, err := Analyze(cmd.Context(), input)
+	if err != nil {
+		return err
+	}
+
+	// Format and print output (CLI-specific)
+	return formatter.PrintOutput(cmd, output)
 }

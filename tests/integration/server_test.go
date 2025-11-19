@@ -42,7 +42,7 @@ func TestServerIntegration(t *testing.T) {
 	)
 
 	// Register features
-	tools.Register(server, cfg)
+	tools.RegisterMCP(server, cfg)
 	resources.Register(server, cfg)
 	prompts.Register(server, cfg)
 
@@ -197,7 +197,7 @@ func TestServerWithDisabledFeatures(t *testing.T) {
 
 	// Register only enabled features
 	if cfg.Features.EnableTools {
-		tools.Register(server, cfg)
+		tools.RegisterMCP(server, cfg)
 	}
 
 	// Create client
